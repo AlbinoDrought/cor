@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Circle of Reading</title>
+<style>
+  :root { --k: #000; --w: #fff; --fs: clamp(19px, 0.55vw + 13px, 23px); --lh: 1.72; }
+  * { box-sizing: border-box; }
+  html { background: var(--k); color: var(--w); scrollbar-color: var(--w) var(--k); }
+  body {
+    margin: 0;
+    font: var(--fs)/var(--lh) "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: var(--w); color: var(--k); }
+  :focus-visible { outline: 1px dashed var(--w); outline-offset: 4px; }
+
+  main {
+    display: grid;
+    grid-template-columns: 1fr;
+    justify-items: center;
+    padding: 0 6vw 18vh;
+  }
+  .dial {
+    width: min(88vw, 74vh, 600px);
+    padding: 6vh 0 4vh;
+  }
+  svg#dial { display: block; width: 100%; height: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  svg#dial * { shape-rendering: crispEdges; }
+  svg#dial.hot { cursor: pointer; }
+  svg#dial:focus { outline: none; }
+  svg#dial:focus-visible .rim { stroke-dasharray: 2 6; }
+  .tick { stroke: var(--w); stroke-width: 2; }
+  .tick.mo { stroke-width: 3; }
+  .tick.sel { stroke-width: 6; }
+  .mlabel text, .center text, .daynum {
+    fill: var(--w);
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+    text-anchor: middle; dominant-baseline: central;
+  }
+  .mlabel text { font-size: 19px; letter-spacing: 3px; }
+  .mlabel rect { fill: var(--w); visibility: hidden; }
+  .mlabel.on rect { visibility: visible; }
+  .mlabel.on text { fill: var(--k); }
+  .mlabel.cur text { text-decoration: underline; text-underline-offset: 6px; }
+  .daynum { font-size: 22px; visibility: hidden; }
+  .daynum.on { visibility: visible; }
+  .center .big { font-family: inherit; font-size: 132px; }
+  .center .mon { font-size: 22px; letter-spacing: 7px; }
+  .center .cap { font-size: 15px; letter-spacing: 3px; }
+  .center { mix-blend-mode: difference; pointer-events: none; }
+  .iris { fill: var(--w); transform: scale(0); transition: transform 260ms cubic-bezier(.2,.9,.2,1.15); }
+  .pressed .iris { transform: scale(1); }
+  .wedge { fill: url(#dither); visibility: hidden; }
+  .wedge.on { visibility: visible; }
+  .hand { stroke: var(--w); stroke-width: 2; }
+  .ghost { stroke: var(--w); stroke-width: 2; stroke-dasharray: 4 6; visibility: hidden; }
+  .ghost.on { visibility: visible; }
+  .today { fill: var(--w); }
+
+  article { position: relative; width: 100%; max-width: 34em; min-height: 40vh; }
+  .ruler {
+    position: absolute; left: 0; top: 0; width: 6px; height: 6px; background: var(--w);
+    pointer-events: none; visibility: hidden; transition: transform 90ms ease-out;
+  }
+  .ruler.on { visibility: visible; }
+  @media (min-width: 761px) { .reveal { margin-left: -3em; padding-left: 3em; } }
+  .reveal { animation: wipe 520ms steps(13, end); }
+  @keyframes wipe { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+  .when {
+    font: 15px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 3px; text-transform: uppercase;
+    margin: 0 0 3.2em; display: flex; gap: 1.2em; align-items: center;
+  }
+  .when::after { content: ""; flex: 1; border-top: 1px solid var(--w); }
+  article p { margin: 0 0 1em; hyphens: auto; }
+  .opening, .closing { font-size: 1.18em; line-height: 1.6; }
+  .opening { margin-bottom: 2.4em; }
+  ol.entries { list-style: none; margin: 0; padding: 0; }
+  ol.entries > li { position: relative; margin: 0 0 2.6em; scroll-margin-top: 3em; }
+  .num {
+    position: absolute; right: calc(100% + 1.3em); padding: .2em .35em;
+    top: calc((var(--fs) * var(--lh) - 14px * 1.4) / 2);
+    font: 14px/1 ui-monospace, Menlo, Consolas, monospace;
+    color: var(--w); text-decoration: none;
+  }
+  .num:hover { text-decoration: underline; text-underline-offset: 3px; }
+  li.target > .num { background: var(--w); color: var(--k); text-decoration: none; }
+  .daylink { position: relative; color: inherit; text-decoration: none; }
+  .daylink:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .copied::after {
+    content: "link copied"; position: absolute; left: 0; bottom: calc(100% + .4em); white-space: nowrap;
+    background: var(--w); color: var(--k); padding: .3em .5em; font-size: 12px; letter-spacing: 1px;
+  }
+  @media (max-width: 760px) { .num { position: static; display: inline-block; margin: 0 0 .6em -.35em; } }
+  .by { text-align: right; font-style: italic; margin-top: -.3em; }
+  .notes { font-size: .88em; line-height: 1.6; margin: .8em 0 0 0; padding-left: 1em; border-left: 1px solid var(--w); }
+  .notes p { margin: 0 0 .5em; }
+  .rule { text-align: center; letter-spacing: 1em; margin: 2.6em 0; font-size: .8em; }
+  details { margin-top: 3.4em; border-top: 1px solid var(--w); }
+  summary {
+    list-style: none; cursor: pointer; padding: 1em .9em; margin: 0 -.9em; scroll-margin-top: 3em;
+    font: 15px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 2px; text-transform: uppercase;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "+ "; }
+  details[open] summary::before { content: "− "; }
+  summary:hover { background: var(--w); color: var(--k); }
+  summary .t { text-transform: none; letter-spacing: 0; font: italic 1.4em/1.3 "Iowan Old Style", Palatino, Georgia, serif; display: block; margin-top: .4em; }
+  h4 { font-weight: normal; text-align: center; letter-spacing: .3em; margin: 2em 0 1em; }
+  .cut { margin-top: 3.4em; border-top: 1px dashed var(--w); padding-top: 1em; }
+  .cut .lede { font: 15px/1.6 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 2em; }
+  .msg { font: 15px/1.6 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 2px; }
+  footer { margin-top: 6em; font-size: .8em; line-height: 1.5; }
+  @media (min-width: 1100px) {
+    html, body { height: 100%; overflow: hidden; }
+    main {
+      height: 100%; padding: 0; column-gap: 0; justify-items: stretch;
+      grid-template-columns: minmax(min(42vw, 90vh, 600px), 1fr) minmax(0, calc(49em + 9vw));
+    }
+    .dial { height: 100vh; height: 100dvh; width: 100%; padding: 3vh 1vw 3vh 2vw; }
+    .dial svg#dial { width: 100%; height: 100%; }
+    article {
+      height: 100%; max-width: none; overflow-y: auto; overscroll-behavior: contain;
+      scrollbar-width: thin; padding: 14vh 6vw 18vh 3em;
+    }
+    .reveal { max-width: 49em; }
+  }
+
+  #lock { position: fixed; inset: 0; z-index: 10; background: var(--k); display: flex; align-items: center; justify-content: center; }
+  #lock[hidden] { display: none; }
+  #lock form { display: flex; flex-wrap: wrap; gap: .8em; width: min(26em, 86vw); font: 15px/1.4 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 2px; }
+  #lock label { flex-basis: 100%; text-transform: uppercase; }
+  #lock input { flex: 1; min-width: 0; font: inherit; letter-spacing: 1px; color: var(--w); background: var(--k); border: 1px solid var(--w); padding: .6em .7em; border-radius: 0; }
+  #lock button { font: inherit; letter-spacing: 2px; text-transform: uppercase; color: var(--k); background: var(--w); border: 1px solid var(--w); padding: .6em 1em; border-radius: 0; cursor: pointer; }
+  #lock button:hover { color: var(--w); background: var(--k); }
+  #lock form[inert] { cursor: progress; }
+  #lockmsg { flex-basis: 100%; margin: 0; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<main>
+  <div class="dial">
+    <svg id="dial" viewBox="-500 -500 1000 1000" role="slider" tabindex="0"
+         aria-label="Day of the year" aria-valuemin="1" aria-valuemax="366" aria-valuenow="1">
+      <defs>
+        <pattern id="dither" patternUnits="userSpaceOnUse" width="4" height="4">
+          <rect x="0" y="0" width="2" height="2" fill="#fff"/>
+          <rect x="2" y="2" width="2" height="2" fill="#fff"/>
+        </pattern>
+      </defs>
+      <path class="wedge" id="wedge"/>
+      <circle class="rim" r="292" fill="none" stroke="#fff" stroke-width="1"/>
+      <g id="ticks"></g>
+      <g id="labels"></g>
+      <line class="ghost" id="ghost" x1="0" y1="-160" x2="0" y2="-286"/>
+      <g id="handg"><line class="hand" x1="0" y1="-160" x2="0" y2="-286"/><rect x="-5" y="-170" width="10" height="10" fill="#fff"/></g>
+      <path class="today" id="today" d="M0 -383 L-7 -397 L7 -397 Z"/>
+      <text class="daynum" id="daynum"></text>
+      <circle class="iris" r="150"/>
+      <g class="center">
+        <text class="big" id="cBig" y="-14"></text>
+        <text class="mon" id="cMon" y="62"></text>
+        <text class="cap" id="cCap" y="100"></text>
+      </g>
+    </svg>
+  </div>
+  <article id="read" aria-live="polite"></article>
+</main>
+<div id="lock" hidden>
+  <form autocomplete="on">
+    <label for="lockkey">key</label>
+    <input id="lockkey" name="password" type="password" autocomplete="current-password" spellcheck="false" required>
+    <button>open</button>
+    <p id="lockmsg" role="status"></p>
+  </form>
+</div>
+<script>
+(() => {
+  const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  const LEN = [31,29,31,30,31,30,31,31,30,31,30,31];
+  const N = 366, STEP = 2 * Math.PI / N;
+  const VB = 1000;
+  const START = []; LEN.reduce((a, n, i) => (START[i] = a, a + n), 0);
+
+  const toIdx = (m, d) => START[m] + d - 1;
+  const fromIdx = i => { let m = 11; while (START[m] > i) m--; return { m, d: i - START[m] + 1 }; };
+  const key = i => { const { m, d } = fromIdx(i); return String(m + 1).padStart(2, "0") + "-" + String(d).padStart(2, "0"); };
+  const name = i => { const { m, d } = fromIdx(i); return MONTHS[m] + " " + d; };
+  const mod = (a, n) => ((a % n) + n) % n;
+  const angOf = i => (i + 0.5) * STEP;
+  const pol = (r, a) => [r * Math.sin(a), -r * Math.cos(a)];
+
+  const now = new Date();
+  const TODAY = toIdx(now.getMonth(), now.getDate());
+
+  const svg = document.getElementById("dial");
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; };
+
+  const R0 = 300, BASE = 16, MO_IN = 276, MO_OUT = 34;
+  const ticks = [];
+  const gT = document.getElementById("ticks");
+  for (let i = 0; i < N; i++) {
+    const first = fromIdx(i).d === 1;
+    const line = el("line", { class: "tick" + (first ? " mo" : ""), x1: 0, x2: 0 }, gT);
+    line.setAttribute("transform", `rotate(${(angOf(i) * 180 / Math.PI).toFixed(3)})`);
+    const r0 = first ? MO_IN : R0, base = first ? MO_OUT : BASE;
+    line.setAttribute("y1", -r0);
+    ticks.push({ line, r0, base, len: base, target: base });
+  }
+
+  const labels = [];
+  const gL = document.getElementById("labels");
+  for (let m = 0; m < 12; m++) {
+    const a = (START[m] + LEN[m] / 2) * STEP;
+    const [x, y] = pol(440, a);
+    const g = el("g", { class: "mlabel", transform: `translate(${x.toFixed(1)} ${y.toFixed(1)})` }, gL);
+    const w = 14 + MONTHS[m].slice(0, 3).length * 15;
+    el("rect", { x: -w / 2, y: -17, width: w, height: 34 }, g);
+    el("text", { x: 2 }, g).textContent = MONTHS[m].slice(0, 3).toUpperCase();
+    labels.push(g);
+  }
+
+  const $ = id => document.getElementById(id);
+  const wedge = $("wedge"), ghost = $("ghost"), handg = $("handg"), daynum = $("daynum");
+  const cBig = $("cBig"), cMon = $("cMon"), cCap = $("cCap");
+  { const a = angOf(TODAY) * 180 / Math.PI; $("today").setAttribute("transform", `rotate(${a})`); }
+
+  function arc(m) {
+    const a0 = START[m] * STEP, a1 = (START[m] + LEN[m]) * STEP, ri = 152, ro = 290;
+    const p = (r, a) => pol(r, a).map(v => v.toFixed(2)).join(" ");
+    const big = a1 - a0 > Math.PI ? 1 : 0;
+    return `M${p(ri, a0)} L${p(ro, a0)} A${ro} ${ro} 0 ${big} 1 ${p(ro, a1)} L${p(ri, a1)} A${ri} ${ri} 0 ${big} 0 ${p(ri, a0)}Z`;
+  }
+
+  let sel = null;
+  let hover = null;
+  let dragging = false;
+  let handA = null;
+
+  function setHover(i) {
+    if (i === hover) return;
+    hover = i;
+    const m = i == null ? -1 : fromIdx(i).m;
+    labels.forEach((g, k) => g.classList.toggle("on", k === m));
+    if (m >= 0) { wedge.setAttribute("d", arc(m)); }
+    wedge.classList.toggle("on", m >= 0);
+    ghost.classList.toggle("on", i != null && i !== sel);
+    if (i != null) ghost.setAttribute("transform", `rotate(${angOf(i) * 180 / Math.PI})`);
+    paintCenter();
+    kick();
+  }
+
+  function paintCenter() {
+    const i = hover != null ? hover : sel;
+    if (i == null) return;
+    const { m, d } = fromIdx(i);
+    cBig.textContent = d;
+    cMon.textContent = MONTHS[m].toUpperCase();
+    let cap = "";
+    if (dragging) cap = "release";
+    else if (hover != null && hover !== sel) cap = "press";
+    else if (loading) cap = "· · ·";
+    else if (i === TODAY) cap = "today";
+    else if (overCentre) cap = "back to today";
+    cCap.textContent = cap;
+  }
+
+  let raf = 0;
+  function kick() { if (!raf) raf = requestAnimationFrame(frame); }
+  function frame() {
+    raf = 0;
+    let moving = false;
+    const amp = dragging ? 74 : 44, sig = dragging ? 3.2 : 1.7;
+    for (let i = 0; i < N; i++) {
+      const t = ticks[i];
+      let target = t.base;
+      if (hover != null) {
+        const dd = Math.min(mod(i - hover, N), mod(hover - i, N));
+        if (dd < 12) target += amp * Math.exp(-(dd * dd) / (2 * sig * sig));
+      }
+      if (i === sel) target += 46;
+      const next = t.len + (target - t.len) * 0.28;
+      t.len = Math.abs(target - next) < 0.3 ? target : next;
+      if (t.len !== target) moving = true;
+      const out = (t.r0 + t.len).toFixed(1);
+      if (t.drawn !== out) { t.line.setAttribute("y2", -out); t.drawn = out; }
+    }
+    if (hover != null) {
+      const a = angOf(hover), r = ticks[hover].r0 + ticks[hover].len + 22;
+      const [x, y] = pol(r, a);
+      daynum.setAttribute("x", x.toFixed(1)); daynum.setAttribute("y", y.toFixed(1));
+      daynum.textContent = fromIdx(hover).d;
+      daynum.classList.add("on");
+    } else daynum.classList.remove("on");
+    if (sel != null) {
+      const goal = angOf(sel);
+      if (handA == null) handA = goal;
+      let diff = mod(goal - handA + Math.PI, 2 * Math.PI) - Math.PI;
+      handA += diff * 0.2;
+      if (Math.abs(diff) < 0.0005) handA = goal; else moving = true;
+      handg.setAttribute("transform", `rotate(${(handA * 180 / Math.PI).toFixed(3)})`);
+    }
+    if (moving) kick();
+  }
+
+  function idxAt(ev) {
+    const r = svg.getBoundingClientRect();
+    const u = VB / Math.min(r.width, r.height);
+    const x = (ev.clientX - (r.left + r.width / 2)) * u;
+    const y = (ev.clientY - (r.top + r.height / 2)) * u;
+    const dist = Math.hypot(x, y);
+    if (dist < 150 && !dragging) return null;
+    const a = mod(Math.atan2(x, -y), 2 * Math.PI);
+    return Math.min(N - 1, Math.floor(a / STEP));
+  }
+  let overCentre = false;
+  function setCentre(on) { if (on !== overCentre) { overCentre = on; paintCenter(); } }
+  svg.addEventListener("pointermove", ev => {
+    const i = idxAt(ev);
+    const centre = i == null && !dragging && sel !== TODAY;
+    svg.classList.toggle("hot", i != null || centre);
+    if (ev.pointerType === "mouse") setCentre(centre);
+    if (ev.pointerType === "mouse" || dragging) setHover(i);
+  });
+  svg.addEventListener("pointerdown", ev => {
+    if (ev.button !== 0) return;
+    const i = idxAt(ev);
+    if (i == null) {
+      if (sel !== TODAY) { ev.preventDefault(); select(TODAY, true); setCentre(false); svg.classList.remove("hot"); }
+      return;
+    }
+    ev.preventDefault();
+    dragging = true;
+    svg.setPointerCapture(ev.pointerId);
+    svg.classList.add("pressed");
+    hover = null; setHover(i);
+    load(fromIdx(i).m);
+  });
+  const end = commit => ev => {
+    if (!dragging) return;
+    dragging = false;
+    svg.classList.remove("pressed");
+    const i = hover;
+    if (commit && i != null) select(i, true);
+    if (ev.pointerType !== "mouse" || !commit) setHover(null); else { const h = hover; hover = null; setHover(h); }
+  };
+  svg.addEventListener("pointerup", end(true));
+  svg.addEventListener("pointercancel", end(false));
+  svg.addEventListener("pointerleave", ev => { if (!dragging) { svg.classList.remove("hot"); setCentre(false); setHover(null); } });
+  addEventListener("keydown", ev => {
+    if (ev.key === "Escape" && dragging) { dragging = false; svg.classList.remove("pressed"); setHover(null); }
+  });
+
+  svg.addEventListener("keydown", ev => {
+    if (sel == null) return;
+    const { m, d } = fromIdx(sel);
+    let i = null;
+    switch (ev.key) {
+      case "ArrowRight": case "ArrowDown": i = mod(sel + 1, N); break;
+      case "ArrowLeft": case "ArrowUp": i = mod(sel - 1, N); break;
+      case "PageDown": { const n = (m + 1) % 12; i = toIdx(n, Math.min(d, LEN[n])); break; }
+      case "PageUp": { const n = (m + 11) % 12; i = toIdx(n, Math.min(d, LEN[n])); break; }
+      case "Home": i = TODAY; break;
+      default: return;
+    }
+    ev.preventDefault();
+    select(i, true);
+  });
+
+  const cache = new Map();
+  const CRYPT = {"salt":"kWFj6hiD7ZeIVdUxaS7S2A==","iter":2000000,"suite":"k2","check":{"v":3,"s":"k2","a":"VOuwCOZfo0Jgw4cO","b":"0Wj4ZZ0Hmi93kDC4","c":"t0HTxFPSZ5MWHDxjK5v+2Ake9YRmzPDPSocHkq20IJc26w=="}};
+  const KEY_STORE = "cor.key";
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const utf8 = s => new TextEncoder().encode(s);
+
+  const chacha = (() => {
+    const rotl = (x, n) => (x << n) | (x >>> (32 - n));
+    function block(key32, counter, nonce32, out) {
+      const s = new Uint32Array(16);
+      s[0] = 0x61707865; s[1] = 0x3320646e; s[2] = 0x79622d32; s[3] = 0x6b206574;
+      s.set(key32, 4); s[12] = counter; s.set(nonce32, 13);
+      const x = s.slice();
+      const qr = (a, b, c, d) => {
+        x[a] += x[b]; x[d] = rotl(x[d] ^ x[a], 16);
+        x[c] += x[d]; x[b] = rotl(x[b] ^ x[c], 12);
+        x[a] += x[b]; x[d] = rotl(x[d] ^ x[a], 8);
+        x[c] += x[d]; x[b] = rotl(x[b] ^ x[c], 7);
+      };
+      for (let i = 0; i < 10; i++) {
+        qr(0, 4, 8, 12); qr(1, 5, 9, 13); qr(2, 6, 10, 14); qr(3, 7, 11, 15);
+        qr(0, 5, 10, 15); qr(1, 6, 11, 12); qr(2, 7, 8, 13); qr(3, 4, 9, 14);
+      }
+      const dv = new DataView(out.buffer, out.byteOffset, 64);
+      for (let i = 0; i < 16; i++) dv.setUint32(i * 4, (x[i] + s[i]) >>> 0, true);
+    }
+    const words = (b, n) => { const dv = new DataView(b.buffer, b.byteOffset, n * 4), w = new Uint32Array(n); for (let i = 0; i < n; i++) w[i] = dv.getUint32(i * 4, true); return w; };
+    function xor(key, nonce, counter, data) {
+      const k = words(key, 8), n = words(nonce, 3), ks = new Uint8Array(64), out = new Uint8Array(data.length);
+      for (let off = 0; off < data.length; off += 64, counter++) {
+        block(k, counter, n, ks);
+        for (let i = 0; i < 64 && off + i < data.length; i++) out[off + i] = data[off + i] ^ ks[i];
+      }
+      return out;
+    }
+    const le = b => { let v = 0n; for (let i = b.length - 1; i >= 0; i--) v = (v << 8n) | BigInt(b[i]); return v; };
+    function poly1305(otk, msg) {
+      const P = (1n << 130n) - 5n;
+      const r = le(otk.subarray(0, 16)) & 0x0ffffffc0ffffffc0ffffffc0fffffffn, s = le(otk.subarray(16, 32));
+      let acc = 0n;
+      for (let i = 0; i < msg.length; i += 16) {
+        const chunk = msg.subarray(i, i + 16);
+        acc = ((acc + le(chunk) + (1n << BigInt(8 * chunk.length))) * r) % P;
+      }
+      acc = (acc + s) & ((1n << 128n) - 1n);
+      const tag = new Uint8Array(16);
+      for (let i = 0; i < 16; i++) { tag[i] = Number(acc & 0xffn); acc >>= 8n; }
+      return tag;
+    }
+    function open(key, nonce, sealed, aad) {
+      if (sealed.length < 16) throw new Error("short ciphertext");
+      const ct = sealed.subarray(0, sealed.length - 16), tag = sealed.subarray(sealed.length - 16);
+      const otk = new Uint8Array(64); block(words(key, 8), 0, words(nonce, 3), otk);
+      const pad = n => (16 - n % 16) % 16;
+      const mac = new Uint8Array(aad.length + pad(aad.length) + ct.length + pad(ct.length) + 16);
+      mac.set(aad, 0); mac.set(ct, aad.length + pad(aad.length));
+      const lens = new DataView(mac.buffer, mac.length - 16);
+      lens.setBigUint64(0, BigInt(aad.length), true); lens.setBigUint64(8, BigInt(ct.length), true);
+      const want = poly1305(otk.subarray(0, 32), mac);
+      let diff = 0; for (let i = 0; i < 16; i++) diff |= want[i] ^ tag[i];
+      if (diff) throw new Error("ChaCha20-Poly1305 authentication failed");
+      return xor(key, nonce, 1, ct);
+    }
+    return { open };
+  })();
+
+  async function deriveKey(pass) {
+    const base = await crypto.subtle.importKey("raw", utf8(pass.normalize("NFC")), "PBKDF2", false, ["deriveBits"]);
+    const master = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unb64(CRYPT.salt), iterations: CRYPT.iter }, base, 256);
+    const hk = await crypto.subtle.importKey("raw", master, "HKDF", false, ["deriveKey", "deriveBits"]);
+    const info = s => ({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: utf8(s) });
+    return {
+      kA: await crypto.subtle.deriveKey(info("cor:v2:aes-256-gcm"), hk, { name: "AES-GCM", length: 256 }, false, ["decrypt"]),
+      kC: new Uint8Array(await crypto.subtle.deriveBits(info("cor:v2:chacha20-poly1305"), hk, 256)),
+      kN: await crypto.subtle.deriveKey(info("cor:v2:names"), hk, { name: "HMAC", hash: "SHA-256", length: 256 }, false, ["sign"]),
+    };
+  }
+  async function unseal(key, env, aad) {
+    if (!env || env.v !== 3 || env.s !== CRYPT.suite) throw new Error("not an encrypted file");
+    const a = utf8(aad);
+    const inner = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(env.b), additionalData: a }, key.kA, unb64(env.c)));
+    return new TextDecoder().decode(chacha.open(key.kC, unb64(env.a), inner, a));
+  }
+  async function hiddenName(key, path) {
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key.kN, utf8(path)));
+    return "json/" + [...mac.subarray(0, 16)].map(b => b.toString(16).padStart(2, "0")).join("") + ".json";
+  }
+  const keyWorks = key => unseal(key, CRYPT.check, "cor:v2:check").then(t => t === "ok", () => false);
+
+  let keyP = null;
+  function askKey(msg) {
+    const lock = document.getElementById("lock"), form = lock.querySelector("form");
+    const input = document.getElementById("lockkey"), note = document.getElementById("lockmsg");
+    input.value = localStorage.getItem(KEY_STORE) || "";
+    note.textContent = msg || "";
+    lock.hidden = false; input.focus(); input.select();
+    return new Promise(resolve => {
+      form.onsubmit = async ev => {
+        ev.preventDefault();
+        if (!(window.crypto && crypto.subtle)) { note.textContent = "this page needs https (or localhost) to decrypt."; return; }
+        const pass = input.value;
+        note.textContent = "· · ·"; form.inert = true;
+        try {
+          const key = await deriveKey(pass);
+          if (await keyWorks(key)) {
+            localStorage.setItem(KEY_STORE, pass);
+            lock.hidden = true; form.onsubmit = null;
+            return resolve(key);
+          }
+          note.textContent = "that key does not open it.";
+        } catch (e) { note.textContent = "could not decrypt: " + e.message; }
+        finally { form.inert = false; input.focus(); input.select(); }
+      };
+    });
+  }
+  function getKey() {
+    if (!keyP) {
+      const stored = localStorage.getItem(KEY_STORE);
+      keyP = stored && window.crypto && crypto.subtle
+        ? deriveKey(stored).then(async k => (await keyWorks(k)) ? k : askKey("the saved key no longer works."))
+        : askKey();
+    }
+    return keyP;
+  }
+  async function loadJSON(url) {
+    const path = url.replace(/^\.\//, "");
+    for (;;) {
+      const p = getKey(), key = await p;
+      const res = await fetch("./" + await hiddenName(key, path));
+      if (res.ok) {
+        const env = await res.json();
+        try { return JSON.parse(await unseal(key, env, "cor:v2:" + path)); } catch (e) {}
+      }
+      if (await keyWorks(key)) throw new Error((res.ok ? "failed authentication: " : res.status + " ") + url);
+      if (keyP === p) keyP = askKey("that key does not open it.");
+    }
+  }
+  const fetchJSON = url => {
+    if (!cache.has(url)) cache.set(url, loadJSON(url)
+      .catch(e => { cache.delete(url); throw e; }));
+    return cache.get(url);
+  };
+  const monthURL = m => `./json/${String(m + 1).padStart(2, "0")}-${MONTHS[m].toLowerCase()}.json`;
+  const APDX = "./json/apdx-2-ct.json";
+  const load = m => fetchJSON(monthURL(m));
+
+  let loading = false, ticket = 0;
+  const art = $("read");
+
+  async function select(i, user, entry = null, keep = false) {
+    if (i === sel) { if (entry) goEntry(entry); return; }
+    sel = i;
+    const my = ++ticket;
+    const k = key(i);
+    svg.setAttribute("aria-valuenow", i + 1);
+    svg.setAttribute("aria-valuetext", name(i));
+    ghost.classList.toggle("on", hover != null && hover !== sel);
+    labels.forEach((g, n) => g.classList.toggle("cur", n === fromIdx(i).m));
+    if (entry) history.replaceState(null, "", "#" + k + "-" + entry);
+    else if (!keep && location.hash) history.replaceState(null, "", location.pathname + location.search);
+    document.title = name(i) + " · Circle of Reading";
+    loading = true; paintCenter(); kick();
+    try {
+      const { m } = fromIdx(i);
+      const [month, apdx] = await Promise.all([
+        load(m),
+        m <= 4 ? fetchJSON(APDX).catch(() => null) : null,
+      ]);
+      if (my !== ticket) return;
+      const day = month.days.find(x => x.date === k);
+      const cut = apdx && apdx.days.find(x => x.date === k);
+      render(i, day, cut);
+    } catch (e) {
+      if (my !== ticket) return;
+      art.innerHTML = `<p class="msg">could not load ${esc(monthURL(fromIdx(i).m))}<br>${esc(e.message)}</p>`;
+    } finally {
+      if (my === ticket) { loading = false; paintCenter(); }
+    }
+    if (my !== ticket) return;
+    if (entry) goEntry(entry);
+    else if (user) {
+      if (art.scrollHeight > art.clientHeight && getComputedStyle(art).overflowY === "auto") art.scrollTop = 0;
+      else { const top = art.getBoundingClientRect().top; if (top < 0) scrollBy(0, top - 32); }
+    }
+  }
+
+  function goEntry(entry) {
+    art.querySelectorAll("li.target").forEach(li => li.classList.remove("target"));
+    const el = document.getElementById(key(sel) + "-" + entry);
+    if (!el) return;
+    if (el.tagName === "DETAILS") el.open = true; else el.classList.add("target");
+    el.scrollIntoView({ block: "start" });
+  }
+
+  const ruler = document.createElement("div");
+  ruler.className = "ruler";
+  let mx = 0, my = 0, rulerQueued = false, rulerTop = null;
+  function caretAt(x, y) {
+    if (document.caretPositionFromPoint) {
+      const p = document.caretPositionFromPoint(x, y);
+      return p && { node: p.offsetNode, off: p.offset };
+    }
+    const r = document.caretRangeFromPoint && document.caretRangeFromPoint(x, y);
+    return r && { node: r.startContainer, off: r.startOffset };
+  }
+  function hideRuler() { ruler.classList.remove("on"); rulerTop = null; }
+  function placeRuler() {
+    rulerQueued = false;
+    if (!ruler.isConnected) art.appendChild(ruler);
+    const c = caretAt(mx, my);
+    const block = c && c.node.nodeType === 3 && c.node.parentElement.closest("article p:not(.rule):not(.when):not(.msg):not(.lede), article h4");
+    if (!block) return hideRuler();
+    const b = block.getBoundingClientRect();
+    if (mx < b.left || mx > b.right || my < b.top || my > b.bottom) return hideRuler();
+    const len = c.node.length;
+    const range = document.createRange();
+    const at = Math.min(c.off, Math.max(0, len - 1));
+    range.setStart(c.node, at); range.setEnd(c.node, Math.min(len, at + 1));
+    const lh = parseFloat(getComputedStyle(block).lineHeight) || 0;
+    const line = [...range.getClientRects()].find(r => {
+      const pad = Math.max(0, (lh - r.height) / 2);
+      return my >= r.top - pad && my <= r.bottom + pad;
+    });
+    if (!line) return hideRuler();
+    const a = art.getBoundingClientRect();
+    const pad = Math.max(0, (lh - line.height) / 2);
+    const gap = 8 + 6;
+    const y = Math.round(line.top + line.height * 0.5 - 3 - a.top + art.scrollTop);
+    const x = Math.round(b.left - gap - a.left + art.scrollLeft);
+    const jump = rulerTop == null || Math.abs(y - rulerTop) > lh * 3;
+    ruler.style.transition = jump ? "none" : "";
+    ruler.style.transform = `translate(${x}px, ${y}px)`;
+    rulerTop = y;
+    ruler.classList.add("on");
+  }
+  const queueRuler = () => { if (!rulerQueued) { rulerQueued = true; requestAnimationFrame(placeRuler); } };
+  art.addEventListener("pointermove", ev => {
+    if (ev.pointerType !== "mouse") return;
+    mx = ev.clientX; my = ev.clientY; queueRuler();
+  });
+  art.addEventListener("pointerleave", hideRuler);
+  art.addEventListener("scroll", () => { if (rulerTop != null) queueRuler(); }, { passive: true });
+  addEventListener("scroll", () => { if (rulerTop != null) queueRuler(); }, { passive: true });
+
+  art.addEventListener("toggle", ev => {
+    const d = ev.target;
+    if (d.tagName !== "DETAILS" || !d.id) return;
+    if (d.open) history.replaceState(null, "", "#" + d.id);
+    else if (location.hash === "#" + d.id) history.replaceState(null, "", location.pathname + location.search);
+  }, true);
+
+  art.addEventListener("click", ev => {
+    const a = ev.target.closest("a.num, a.daylink");
+    if (!a) return;
+    copy(a.href).then(() => {
+      a.classList.add("copied");
+      clearTimeout(a._t); a._t = setTimeout(() => a.classList.remove("copied"), 1400);
+    }, () => {});
+  });
+  function copy(text) {
+    if (navigator.clipboard && isSecureContext) return navigator.clipboard.writeText(text);
+    const t = document.createElement("textarea");
+    t.value = text; t.style.position = "fixed"; t.style.top = "-1000px";
+    document.body.appendChild(t); t.select();
+    const ok = document.execCommand("copy"); t.remove();
+    return ok ? Promise.resolve() : Promise.reject();
+  }
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+  function inline(s) {
+    return esc(s)
+      .replace(/\*\*(.+?)\*\*/gs, "<b>$1</b>")
+      .replace(/(^|[^\w*])\*(?!\s)(.+?)\*(?!\w)/gs, "$1<i>$2</i>")
+      .replace(/(^|[^\w])_(?!\s)(.+?)_(?!\w)/gs, "$1<i>$2</i>")
+      .replace(/\n/g, "<br>");
+  }
+  const paras = (s, cls) => s ? s.split(/\n{2,}/).map(p => p.trim() === "———" ? `<p class="rule">———</p>` : `<p${cls ? ` class="${cls}"` : ""}>${inline(p)}</p>`).join("") : "";
+  const notes = list => list && list.length ? `<div class="notes">${list.map(n => paras(n)).join("")}</div>` : "";
+  const entries = (list, base) => list.length ? `<ol class="entries">${list.map(e => `
+      <li id="${base}${e.number}"><a class="num" href="#${base}${e.number}" title="Link to this entry">${e.number}</a>${paras(e.text)}${e.attribution ? `<p class="by">— ${inline(e.attribution)}</p>` : ""}${notes(e.notes)}</li>`).join("")}</ol>` : "";
+
+  function dayBody(d, tag = "") {
+    return paras(d.opening, "opening") + entries(d.entries, `${d.date}-${tag}`) +
+      (d.closing ? `<p class="rule">———</p>${paras(d.closing, "closing")}` : "") + notes(d.notes);
+  }
+
+  function weekly(w, id) {
+    const body = w.sections
+      ? w.sections.map(s => (s.heading ? `<h4>${inline(s.heading)}</h4>` : "") + paras(s.text)).join("")
+      : paras(w.text);
+    return `<details id="${id}"><summary>Weekly reading<span class="t">${inline(w.title)}</span></summary>
+      ${body}${w.source ? `<p class="by">${inline(w.source)}</p>` : ""}${notes(w.notes)}</details>`;
+  }
+
+  function render(i, day, cut) {
+    const { m, d } = fromIdx(i);
+    let h = `<p class="when"><a class="daylink" href="#${key(i)}" title="Link to this day">${MONTHS[m]} ${d}</a></p>`;
+    if (!day) h += `<p class="msg">nothing for ${esc(name(i))}.</p>`;
+    else {
+      h += dayBody(day);
+      (day.weekly_readings || []).forEach((w, n) => h += weekly(w, `${day.date}-w${n + 1}`));
+    }
+    if (cut) h += `<section class="cut"><p class="lede">Cut by the publisher for fear of the censor</p>${dayBody(cut, "c")}</section>`;
+    h += `<footer>Leo Tolstoy, <i>Круг чтения</i> (Circle of Reading).</footer>`;
+    art.innerHTML = `<div class="reveal">${h}</div>`;
+  }
+
+  const pat = document.getElementById("dither");
+  new ResizeObserver(() => {
+    const u = VB / (Math.min(svg.clientWidth, svg.clientHeight) || VB);
+    pat.setAttribute("width", 2 * u); pat.setAttribute("height", 2 * u);
+    pat.querySelectorAll("rect").forEach((r, n) => {
+      r.setAttribute("width", u); r.setAttribute("height", u);
+      r.setAttribute("x", n * u); r.setAttribute("y", n * u);
+    });
+  }).observe(svg);
+
+  function fromHash() {
+    const m = /^#(\d\d)-(\d\d)(?:-([cw]?\d+))?$/.exec(location.hash);
+    if (!m) return null;
+    const mo = +m[1] - 1, d = +m[2];
+    return mo >= 0 && mo < 12 && d >= 1 && d <= LEN[mo] ? { i: toIdx(mo, d), entry: m[3] || null } : null;
+  }
+  addEventListener("hashchange", () => { const h = fromHash(); if (h) select(h.i, true, h.entry, true); });
+  const start = fromHash();
+  if (start) select(start.i, false, start.entry, true); else select(TODAY, false);
+})();
+</script>
+</body>
+</html>
